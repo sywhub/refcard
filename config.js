@@ -111,6 +111,7 @@ class Settings {
         this.WorkingSet = working;
         this.setRKCB();
         this.rckbRules();
+        this.forcing1NT();
     }
 
     // Generate RKCB bidding rules based on the template set for 1S-4NT.
@@ -190,6 +191,20 @@ class Settings {
                 else if (r.Bid == '5D')
                     r.Criteria[0].KeyCard = (this.OptionItems.RKCBFlag.Value == 0) ? [1, 4] : [0, 3];
             }
+        }
+    }
+    
+    /* Forcing 1NT for 2/1 GF
+     * If 2/1 GF, move 1NT to the end of responses.
+     */
+    forcing1NT() {
+        if (this.OptionItems['2/1 Choice'].Value == 0)
+            return;
+        for (const o of ['1Hp', '1Sp']) {
+            let r = this.WorkingSet.Rules[o];
+            let i = r.Bids.findIndex((b) => {return b.Bid == '1NT';});
+            let [b] = r.Bids.splice(i, 1);
+            r.Bids.push(b);
         }
     }
 
