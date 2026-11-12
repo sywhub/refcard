@@ -28,7 +28,10 @@ class BridgeStats extends SimStats {
                     'Msg': 'Stats for 6-card minor and 5-card major hands with 12+ HCP.'
                 },
             'Open': {'PreCheck': [], 'Columns': ['Dealt', 'Open']},
+            'Interference': {'BidSeq': [['1S'], ['1H'], ['1D'], ['1C']], 'Columns': ['Dealt', 'Open', '-']},
             'Major Reply': {'BidSeq': [['1S','-'], ['1H','-']], 'Columns': ['Dealt', 'Open', '-']},
+            'Minor Reply': {'BidSeq': [['1D','-'], ['1C','-']], 'Columns': ['Dealt', 'Open', '-']},
+            'NT Reply': {'BidSeq': [['1NT','-']], 'Columns': ['Dealt', 'Open', '-']},
         };
 
         this.initDisplay()
@@ -53,13 +56,15 @@ class BridgeStats extends SimStats {
         });
         this.StatsMap['Open']['Msg'] = `Stats for Opening`;
 
-        let majorReplies = new Set();
-        for (const b of this.StatsMap['Major Reply']['BidSeq'].map(s => seqKey(s)))
-            Config.WorkingSet.Rules[b].Bids.forEach(bid => {
-                majorReplies.add(bid.Bid)});
-        for (const b of [...majorReplies].sort())
-            this.StatsMap['Major Reply']['Columns'].push(b);
-        this.StatsMap['Major Reply']['Msg'] = `Stats for Major Replies`;
+        for (const k of ['Major Reply', 'Minor Reply', 'Interference', 'NT Reply']) {
+            let replies = new Set();
+            for (const b of this.StatsMap[k]['BidSeq'].map(s => seqKey(s)))
+                Config.WorkingSet.Rules[b].Bids.forEach(bid => {
+                    replies.add(bid.Bid)});
+            for (const b of [...replies].sort())
+                this.StatsMap[k]['Columns'].push(b);
+            this.StatsMap[k]['Msg'] = `Stats for ${k}`;
+        }
     }
     /* Trasition from click handler to class method.
      * Caller decided which map, we use the selected value to dispatch the work.
@@ -85,16 +90,22 @@ class BridgeStats extends SimStats {
          * displayFunc: (optional) function to display the results.
          */
         var statObj = {'colHdrs': this.StatsMap[s]['Columns'], 'msg': this.StatsMap[s]['Msg']};
+        var nextSeat = 1
         switch (s) {
+            case 'Interference':
+            case 'Minor Reply':
             case 'Major Reply':
+            case 'NT Reply':
+                if (s !== 'Interference')
+                    nextSeat = 2;
                 statObj.evalFunc = (seat, cIdx, board) => {
                     let rules = Config.WorkingSet.Rules[seqKey(this.StatsMap[s]['BidSeq'][cIdx])];
-                    let hand = board.seats[this.roundSeat(seat + 2)];
+                    let hand = board.seats[this.roundSeat(seat + nextSeat)];
                     let bids = rules.Bids.filter(b => b.Criteria.some(c => this.matchCriteria(hand, b.Bid, c)));
                     return bids.length > 0 ? bids[0].Bid : '-';
                 }
-                statObj.countFunc = (majorReply, rawCount, samples, seat) => {
-                    ++rawCount[majorReply];
+                statObj.countFunc = (r, rawCount, samples, seat) => {
+                    ++rawCount[r];
                 };
                 statObj.calcDblBuf = (dblBuf, dblIdx, rawCount) => {
                     return this.genericDblBuf(dblBuf, dblIdx, rawCount);
