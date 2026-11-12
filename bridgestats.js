@@ -278,6 +278,9 @@ class BridgeStats extends SimStats {
         else if (Object.hasOwn(this.StatsMap[s], 'BidSeq'))
             seq = this.StatsMap[s].BidSeq;
 
+        if (seq != null)
+            tblDiv.insertAdjacentHTML('beforeend', `<div class="TblCell" style="grid-column: 1; grid-row: ${seqIdx*2+3};">${this.seqString(seq[seqIdx])}</div>`);
+
         let sid = setInterval(() => {
             let round = 'round' in statObj ? statObj.round : 100;
             while (round-- > 0) {
@@ -316,7 +319,7 @@ class BridgeStats extends SimStats {
                  * The return value is passed to counter function verbatim.
                  * That's the contract between those two.
                  */
-                let boardEval = statObj.evalFunc(seat, c, this.board);
+                let boardEval = statObj.evalFunc(seat, seqIdx, this.board);
                 statObj.countFunc(boardEval, rawCount, samples, seat);
             }
             stabilized = statObj.calcDblBuf(dblBuf, dblIdx, rawCount);
@@ -330,8 +333,6 @@ class BridgeStats extends SimStats {
                 if ('displayFunc' in statObj)
                     statObj.sampleFunc(e, dblBuf);
                 else {
-                    if (seq != null)
-                        tblDiv.insertAdjacentHTML('beforeend', `<div class="TblCell" style="grid-column: 1; grid-row: ${seqIdx*2+3};">${this.seqString(seq[seqIdx])}</div>`);
                     for (i = 1; i < statObj.colHdrs.length; ++i)
                         tblDiv.insertAdjacentHTML('beforeend', `<div class="TblCell" style="grid-column: ${i+1}; grid-row: ${seqIdx*2+3};">${(100*dblBuf[dblIdx][statObj.colHdrs[i]]).toFixed(2)}%</div>`);
                     if (show)
