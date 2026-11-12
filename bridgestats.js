@@ -13,7 +13,7 @@ class BridgeStats extends SimStats {
         // Things we handle.
         // What we will generate simulated hands that meet the criteria for the bidding sequences.
         // Things we will calculate states.
-        this.StatsMap = {'Name': 'Statistics',
+        this.StatsMap = {
             '5-4': {'PreCheck': [{HCP: 16, Shape: '5-4'}, {HCP: 11, Shape: '5-4'}],
                 'Columns': ['Dealt', 'Open', 'Normal', 'Strong'],
                 'Msg': ''},
@@ -26,7 +26,10 @@ class BridgeStats extends SimStats {
                     {HCP: 11, SuitLen: {'H': 5, 'C': 6}}],
                     'Columns': ['Dealt', 'Open', 'Major Game', 'Major TP Slam', 'Major LTC 12', 'Minor Game', 'Minor TP Slam', 'Minor LTC 12'],
                     'Msg': 'Stats for 6-card minor and 5-card major hands with 12+ HCP.'
-                }};
+                },
+            'Open': {'PreCheck': [], 'Columns': ['Dealt', 'Open']},
+            'Major Reply': {'BidSeq': [['1S','-'], ['1H','-']], 'Columns': ['Dealt', 'Open', '-']},
+        };
 
         this.initDisplay()
         if (Config.WorkingSet == undefined || Config.WorkingSet == null) {
@@ -34,21 +37,29 @@ class BridgeStats extends SimStats {
             Config.makeBidRules();
         }
         this.makeDynamicMap();
-        let menuSet = Object.keys(this.StatsMap).filter(v => v != 'Name').sort();
+        let menuSet = Object.keys(this.StatsMap).sort();
         const e = document.getElementById(menuId);
         this.makeSelect(e, 'Scenario: ', 'Scenario', menuSet);
         this.board = new Board(new Deck());
     }
 
     makeDynamicMap() {
-        this.StatsMap['Open'] = {'PreCheck': [], 'Columns': ['Dealt', 'Open']};
         let openBids = Config.WorkingSet.Rules.Open.Bids;
+        let preIdx = 0;
         openBids.forEach(bid => {
-            this.StatsMap['Open']['PreCheck'].push(bid.Criteria[0]);
-            this.StatsMap['Open']['PreCheck'].at(-1)['Bid'] = bid.Bid;
             this.StatsMap['Open']['Columns'].push(bid.Bid);
+            this.StatsMap['Open']['PreCheck'][preIdx] = bid.Criteria[0];
+            this.StatsMap['Open']['PreCheck'][preIdx++]['Bid'] = bid.Bid;
         });
         this.StatsMap['Open']['Msg'] = `Stats for Opening`;
+
+        let majorReplies = new Set();
+        for (const b of this.StatsMap['Major Reply']['BidSeq'].map(s => seqKey(s)))
+            Config.WorkingSet.Rules[b].Bids.forEach(bid => {
+                majorReplies.add(bid.Bid)});
+        for (const b of [...majorReplies].sort())
+            this.StatsMap['Major Reply']['Columns'].push(b);
+        this.StatsMap['Major Reply']['Msg'] = `Stats for Major Replies`;
     }
     /* Trasition from click handler to class method.
      * Caller decided which map, we use the selected value to dispatch the work.
@@ -75,6 +86,20 @@ class BridgeStats extends SimStats {
          */
         var statObj = {'colHdrs': this.StatsMap[s]['Columns'], 'msg': this.StatsMap[s]['Msg']};
         switch (s) {
+            case 'Major Reply':
+                statObj.evalFunc = (seat, cIdx, board) => {
+                    let rules = Config.WorkingSet.Rules[seqKey(this.StatsMap[s]['BidSeq'][cIdx])];
+                    let hand = board.seats[this.roundSeat(seat + 2)];
+                    let bids = rules.Bids.filter(b => b.Criteria.some(c => this.matchCriteria(hand, b.Bid, c)));
+                    return bids.length > 0 ? bids[0].Bid : '-';
+                }
+                statObj.countFunc = (majorReply, rawCount, samples, seat) => {
+                    ++rawCount[majorReply];
+                };
+                statObj.calcDblBuf = (dblBuf, dblIdx, rawCount) => {
+                    return this.genericDblBuf(dblBuf, dblIdx, rawCount);
+                }
+                break;
             case 'Open':
                 statObj.evalFunc = (seat, cIdx, board) => {
                     return this.StatsMap[s]['PreCheck'][cIdx].Bid;
@@ -91,18 +116,7 @@ class BridgeStats extends SimStats {
                         
                 };
                 statObj.calcDblBuf = (dblBuf, dblIdx, rawCount) => {
-                    for (const k of Object.keys(rawCount))
-                            dblBuf[dblIdx][k] = rawCount[k]/rawCount['Open'];
-                    dblBuf[dblIdx]['Open'] = rawCount['Open']/rawCount['Dealt'];
-                    let ret = true;
-                    for (const k of Object.keys(rawCount)) {
-                        if (k != 'Dealt' && k != 'Open') {
-                            ret &&= Math.abs(dblBuf[dblIdx][k] - dblBuf[1-dblIdx][k]) < this.epsilon
-                            if (!ret)
-                                break;
-                        }
-                    }
-                    return ret;
+                    return this.genericDblBuf(dblBuf, dblIdx, rawCount);
                 }
                 break;
             case '5-4':
@@ -189,6 +203,21 @@ class BridgeStats extends SimStats {
         this.workStats(e, s, statObj);
     }
 
+    genericDblBuf(dblBuf, dblIdx, rawCount) {
+        for (const k of Object.keys(rawCount))
+                dblBuf[dblIdx][k] = rawCount[k]/rawCount['Open'];
+        dblBuf[dblIdx]['Open'] = rawCount['Open']/rawCount['Dealt'];
+        let ret = true;
+        for (const k of Object.keys(rawCount)) {
+            if (k != 'Dealt' && k != 'Open') {
+                ret &&= Math.abs(dblBuf[dblIdx][k] - dblBuf[1-dblIdx][k]) < this.epsilon
+                if (!ret)
+                    break;
+            }
+        }
+        return ret;
+    }
+
     /*
      * This is the main workhorse for running stats. It runs a loop of
      * dealing random hands and checking if they match the criteria. If they
@@ -233,29 +262,48 @@ class BridgeStats extends SimStats {
 
         // Use interval to improve UI.
         // Interval is async.  Make sure this is the end of the execution.
-        let pre = this.StatsMap[s].PreCheck;
+        let pre = null;
+        let seq = null;
+        // Just one of them
+        if (Object.hasOwn(this.StatsMap[s], 'PreCheck'))
+            pre = this.StatsMap[s].PreCheck;
+        else if (Object.hasOwn(this.StatsMap[s], 'BidSeq'))
+            seq = this.StatsMap[s].BidSeq;
+
         let sid = setInterval(() => {
             let round = 'round' in statObj ? statObj.round : 100;
             while (round-- > 0) {
                 let found = false
                 let seat = 0;
                 let c = 0
-                // Keep dealing until we find a hand that matches the criteria.
-                do {
-                    ++rawCount['Dealt']; // required key
-                    this.board.deal();
-                    for (c = 0; c < pre.length && !found; ++c) {
-                        for (seat = 0; seat < 4 && !found; ++seat) {
-                            found = this.matchCriteria(this.board.seats[seat],
-                                Object.hasOwn(pre[c], 'Bid') ? pre[c].Bid : null, pre[c]);
+                if (seq !== null) {
+                    c = Math.floor(Math.random()*seq.length);
+                    do {
+                        seat = this.findSeqMatch(seq[c]);
+                        found = seat !== null;
+                    } while (!found);
+                    rawCount['Dealt'] = this.totalDealt;
+                    // Handle bid sequence criteria
+                } else {
+                    // Keep dealing until we find a hand that matches the criteria.
+                    do {
+                        this.board.deal();
+                        ++rawCount['Dealt']; // required key
+                        if (pre !== null) {
+                            for (c = 0; c < pre.length && !found; ++c) {
+                                for (seat = 0; seat < 4 && !found; ++seat) {
+                                    found = this.matchCriteria(this.board.seats[seat],
+                                        Object.hasOwn(pre[c], 'Bid') ? pre[c].Bid : null, pre[c]);
+                                }
+                            }
                         }
-                    }
-                } while (!found);
+                    } while (!found);
+                    --seat;
+                    --c
+                }
                 // Found a board that passed one of the pre-checks
                 if (Object.hasOwn(rawCount, 'Open'))
                     ++rawCount['Open'];
-                --seat;
-                --c
 
                 /* Post evaluation after the board has passed pre-check
                  * The return value is passed to counter function verbatim.

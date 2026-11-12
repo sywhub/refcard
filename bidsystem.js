@@ -369,7 +369,8 @@ class BidSystem {
                     }
         if (matches.length > 1)
             chosen = this.bestBid(this.board.seats[seat], matches, seqIndex);
-        if ((expect == '-' && chosen.length == 0) || chosen.includes(expect))
+
+        if ((expect == 'Open' && matches.length >= 1) || (expect == '-' && chosen.length == 0) || chosen.includes(expect))
             return [seat, chosen];
         return [null, null];   
     }
