@@ -200,7 +200,11 @@ class BridgeStats extends SimStats {
                 }
                 break;
         }
-        this.workStats(e, s, statObj);
+        if (Object.hasOwn(this.StatsMap[s], 'BidSeq'))
+            for (let seqIdx = 0; seqIdx < this.StatsMap[s]['BidSeq'].length; ++seqIdx)
+                this.workStats(e, s, statObj, seqIdx, seqIdx == this.StatsMap[s]['BidSeq'].length - 1);
+        else
+            this.workStats(e, s, statObj);
     }
 
     genericDblBuf(dblBuf, dblIdx, rawCount) {
@@ -227,7 +231,7 @@ class BridgeStats extends SimStats {
      * display the results, otherwise it just shows the raw counts and
      * percentages.
      */
-    workStats(e, s, statObj) {
+    workStats(e, s, statObj, seqIdx=0, show=true) {
         let samples = [];
         let rawCount = {};
         let dblBuf = [{}, {}]
@@ -237,22 +241,26 @@ class BridgeStats extends SimStats {
             dblBuf[1][k] = 0.0;
         }
 
-        e.insertAdjacentHTML('beforeend', `<h2>${statObj.msg}</h2>`);
-        // grid division for stats display
-        let tblDiv = document.createElement('div');
-        e.appendChild(tblDiv);
-        tblDiv.setAttribute('style', `display: grid; grid-template-columns: repeat(${statObj.colHdrs.length + 1}, auto); gap: 1vw;`);
-        let i = 0;
-        // column headers, provided by caller
-        for (const k of statObj.colHdrs)
-            tblDiv.insertAdjacentHTML('beforeend', `<div class="TblHeader" style="grid-column: ${++i}; grid-row: 1;">${k}</div>`);
+        var i = 0;
+        var tblDiv = document.getElementById('TblDiv');
+        if (seqIdx == 0) {
+            e.insertAdjacentHTML('beforeend', `<h2>${statObj.msg}</h2>`);
+            // grid division for stats display
+            if (tblDiv == null)
+                tblDiv = document.createElement('div');
+            tblDiv.setAttribute('id', 'TblDiv');
+            e.appendChild(tblDiv);
+            tblDiv.setAttribute('style', `display: grid; grid-template-columns: repeat(${statObj.colHdrs.length + 1}, auto); gap: 1vw;`);
+            for (const k of statObj.colHdrs)
+                tblDiv.insertAdjacentHTML('beforeend', `<div class="TblHeader" style="grid-column: ${++i}; grid-row: ${seqIdx + 1};">${k}</div>`);
+        }
         var rawElem = [];
         i = 0;
         for (const k of statObj.colHdrs) {
             rawElem.push(document.createElement('div'));
             let e = rawElem[rawElem.length - 1];
             e.setAttribute('class', 'TblCell');
-            e.setAttribute('style', `grid-column: ${++i}; grid-row: 2;`);
+            e.setAttribute('style', `grid-column: ${++i}; grid-row: ${seqIdx * 2 + 2};`);
             e.innerHTML = 0;
             tblDiv.appendChild(e);
         }
@@ -277,9 +285,8 @@ class BridgeStats extends SimStats {
                 let seat = 0;
                 let c = 0
                 if (seq !== null) {
-                    c = Math.floor(Math.random()*seq.length);
                     do {
-                        seat = this.findSeqMatch(seq[c]);
+                        seat = this.findSeqMatch(seq[seqIdx]);
                         found = seat !== null;
                     } while (!found);
                     rawCount['Dealt'] = this.totalDealt;
@@ -323,9 +330,12 @@ class BridgeStats extends SimStats {
                 if ('displayFunc' in statObj)
                     statObj.sampleFunc(e, dblBuf);
                 else {
+                    if (seq != null)
+                        tblDiv.insertAdjacentHTML('beforeend', `<div class="TblCell" style="grid-column: 1; grid-row: ${seqIdx*2+3};">${this.seqString(seq[seqIdx])}</div>`);
                     for (i = 1; i < statObj.colHdrs.length; ++i)
-                        tblDiv.insertAdjacentHTML('beforeend', `<div class="TblCell" style="grid-column: ${i+1}; grid-row: 3;">${(100*dblBuf[dblIdx][statObj.colHdrs[i]]).toFixed(2)}%</div>`);
-                    this.showSamples(e, samples, "Samples of hands that meet the criteria.");
+                        tblDiv.insertAdjacentHTML('beforeend', `<div class="TblCell" style="grid-column: ${i+1}; grid-row: ${seqIdx*2+3};">${(100*dblBuf[dblIdx][statObj.colHdrs[i]]).toFixed(2)}%</div>`);
+                    if (show)
+                        this.showSamples(e, samples, "Samples of hands that meet the criteria.");
                 }
             }}, 100);
     }
