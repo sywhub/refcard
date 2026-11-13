@@ -58,6 +58,9 @@ class SimStats extends BidSystem {
     // Display the samples
     // Samples all assumes the 1st seat to open, 3rd being its partner.
     showSamples(e, samples, description, seq=null) {
+        if (samples.length == 0)
+            return;
+
         // First display on the screen.
         // Then generate the LIN lines for BBO.
         let row = 1;

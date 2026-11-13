@@ -10,6 +10,7 @@ class BridgeStats extends SimStats {
         super()
         this.epsilon = 0.00005;  // stabilization threshold for stats.  If the percentage change is less than this, we consider it stabilized.
         this.sampleSize = 16;
+        this.samples = [];
         // Things we handle.
         // What we will generate simulated hands that meet the criteria for the bidding sequences.
         // Things we will calculate states.
@@ -106,6 +107,7 @@ class BridgeStats extends SimStats {
                 }
                 statObj.countFunc = (r, rawCount, samples, seat) => {
                     ++rawCount[r];
+                    this.spreadSample(statObj, samples, seat, r, s, 3);
                 };
                 statObj.calcDblBuf = (dblBuf, dblIdx, rawCount) => {
                     return this.genericDblBuf(dblBuf, dblIdx, rawCount);
@@ -117,14 +119,7 @@ class BridgeStats extends SimStats {
                 }
                 statObj.countFunc = (openBid, rawCount, samples, seat) => {
                     ++rawCount[openBid];
-                    if (!Object.hasOwn(statObj, 'Counter'))
-                        statObj.Counter = Array(statObj.colHdrs.length-2).fill(0);
-                    let idx = this.StatsMap[s].Columns.indexOf(openBid)-2;
-                    let minCount = Math.min(...statObj.Counter);
-                    if (statObj.Counter[idx] <= minCount && samples.length < this.sampleSize)
-                        this.pushSample(samples, seat, 4, null);
-                    ++statObj.Counter[idx];
-                        
+                    this.spreadSample(statObj, samples, seat, openBid, s, 2);
                 };
                 statObj.calcDblBuf = (dblBuf, dblIdx, rawCount) => {
                     return this.genericDblBuf(dblBuf, dblIdx, rawCount);
@@ -233,6 +228,17 @@ class BridgeStats extends SimStats {
         return ret;
     }
 
+    spreadSample(statObj, samples, seat, bIdx, s, offset) {
+        if (!Object.hasOwn(statObj, 'Counter'))
+            statObj.Counter = Array(statObj.colHdrs.length-2).fill(0);
+        let idx = this.StatsMap[s].Columns.indexOf(bIdx)-offset;
+        let minCount = Math.min(...statObj.Counter);
+        if (minCount == 0)
+            minCount = 1;
+        if (statObj.Counter[idx] <= minCount && samples.length < this.sampleSize)
+            this.pushSample(samples, seat, 4, null);
+        ++statObj.Counter[idx];
+    }
     /*
      * This is the main workhorse for running stats. It runs a loop of
      * dealing random hands and checking if they match the criteria. If they
@@ -243,7 +249,6 @@ class BridgeStats extends SimStats {
      * percentages.
      */
     workStats(e, s, statObj, seqIdx=0, show=true) {
-        let samples = [];
         let rawCount = {};
         let dblBuf = [{}, {}]
         for (const k of statObj.colHdrs) {
@@ -331,7 +336,7 @@ class BridgeStats extends SimStats {
                  * That's the contract between those two.
                  */
                 let boardEval = statObj.evalFunc(seat, seqIdx, this.board);
-                statObj.countFunc(boardEval, rawCount, samples, seat);
+                statObj.countFunc(boardEval, rawCount, this.samples, seat);
             }
             stabilized = statObj.calcDblBuf(dblBuf, dblIdx, rawCount);
             dblIdx = 1 - dblIdx;    // flip
@@ -347,7 +352,7 @@ class BridgeStats extends SimStats {
                     for (i = 1; i < statObj.colHdrs.length; ++i)
                         tblDiv.insertAdjacentHTML('beforeend', `<div class="TblCell" style="grid-column: ${i+1}; grid-row: ${seqIdx*2+3};">${(100*dblBuf[dblIdx][statObj.colHdrs[i]]).toFixed(2)}%</div>`);
                     if (show)
-                        this.showSamples(e, samples, "Samples of hands that meet the criteria.");
+                        this.showSamples(e, this.samples, "Samples of hands that meet the criteria.");
                 }
             }}, 100);
     }
