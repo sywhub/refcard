@@ -9,8 +9,7 @@ class BridgeStats extends SimStats {
     constructor(menuId) {
         super()
         this.epsilon = 0.00005;  // stabilization threshold for stats.  If the percentage change is less than this, we consider it stabilized.
-        this.sampleSize = 16;
-        this.samples = [];
+        this.samples = new Samples()
         // Things we handle.
         // What we will generate simulated hands that meet the criteria for the bidding sequences.
         // Things we will calculate states.
@@ -84,13 +83,13 @@ class BridgeStats extends SimStats {
          * state object:
          * "msg": message to display before the stats table.
          * round: (optional) number of rounds for each iteration.
-         * colHdrs: column headers for the stats table.  The first column is for the number of shuffles.
+         * ColHdrs: column headers for the stats table.  The first column is for the number of shuffles.
          * evalFunc: function to evaluate the hand and return an object with the values needed for counting.
          * countFunc: function to update the raw counts based on the evaluated hand.
          * calcDblBuf: function to calculate the double buffer and check for stabilization.
          * displayFunc: (optional) function to display the results.
          */
-        var statObj = {'colHdrs': this.StatsMap[s]['Columns'], 'msg': this.StatsMap[s]['Msg']};
+        var statObj = {'ColHdrs': this.StatsMap[s]['Columns'], 'msg': this.StatsMap[s]['Msg']};
         var nextSeat = 1
         switch (s) {
             case 'Interference':
@@ -105,9 +104,9 @@ class BridgeStats extends SimStats {
                     let bids = rules.Bids.filter(b => b.Criteria.some(c => this.matchCriteria(hand, b.Bid, c)));
                     return bids.length > 0 ? bids[0].Bid : '-';
                 }
-                statObj.countFunc = (r, rawCount, samples, seat) => {
+                statObj.countFunc = (r, rawCount, seat) => {
                     ++rawCount[r];
-                    this.spreadSample(statObj, samples, seat, r, s, 3);
+                    this.samples.spreadSamples(statObj, this.StatsMap[s], this.board, seat, r, s, 3);
                 };
                 statObj.calcDblBuf = (dblBuf, dblIdx, rawCount) => {
                     return this.genericDblBuf(dblBuf, dblIdx, rawCount);
@@ -117,9 +116,9 @@ class BridgeStats extends SimStats {
                 statObj.evalFunc = (seat, cIdx, board) => {
                     return this.StatsMap[s]['PreCheck'][cIdx].Bid;
                 }
-                statObj.countFunc = (openBid, rawCount, samples, seat) => {
+                statObj.countFunc = (openBid, rawCount, seat) => {
                     ++rawCount[openBid];
-                    this.spreadSample(statObj, samples, seat, openBid, s, 2);
+                    this.samples.spreadSamples(statObj, this.StatsMap[s], this.board, seat, openBid, s, 2);
                 };
                 statObj.calcDblBuf = (dblBuf, dblIdx, rawCount) => {
                     return this.genericDblBuf(dblBuf, dblIdx, rawCount);
@@ -132,16 +131,16 @@ class BridgeStats extends SimStats {
                     let e = {'HCP': board.seats[seat].HCP};
                     return e;
                 }
-                statObj.countFunc = (boardEval, rawCount, samples, seat) => { 
+                statObj.countFunc = (boardEval, rawCount, seat) => { 
                     let pSeat = this.roundSeat(seat+2); // partner
                     if (boardEval.HCP < 16) {
                         rawCount['Normal']++;
-                        if (Math.random() < 0.2 && samples.length < this.sampleSize)
-                            this.pushSample(samples, seat, 4, null);
+                        if (Math.random() < 0.2)
+                            this.samples.pushSample(this.board, seat, 4, null);
                     } else {
                         rawCount['Strong']++;
-                        if (Math.random() < 0.5 && samples.length < this.sampleSize)
-                            this.pushSample(samples, seat, 4, null);
+                        if (Math.random() < 0.5)
+                            this.samples.pushSample(this.board,seat, 4, null);
                     }
                 };
                 statObj.calcDblBuf = (dblBuf, dblIdx, rawCount) => {
@@ -167,7 +166,7 @@ class BridgeStats extends SimStats {
                     }
                     return boardEval;
                 };
-                statObj.countFunc = (boardEval, rawCount, samples, seat) => {
+                statObj.countFunc = (boardEval, rawCount, seat) => {
                     // Game is achievable if 26+/28+ TP and 8 trump cards combined. 
                     // Slam is achievable only if it was game-able and either 30+ TP or 12 or less LTC.
                     let pSeat = this.roundSeat(seat+2); // partner
@@ -178,8 +177,8 @@ class BridgeStats extends SimStats {
                             ++rawCount['Major TP Slam'];
                         if (boardEval.LTC < 13)
                             ++rawCount['Major LTC 12'];
-                        if (Math.random() < 0.5 && samples.length < this.sampleSize)
-                            this.pushSample(samples, seat, 4, null);
+                        if (Math.random() < 0.5)
+                            this.samples.pushSample(this.board, seat, 4, null);
                     } else if (boardEval.Minor > 8) {
                         if (boardEval.TP > 28)
                             ++rawCount['Minor Game'];
@@ -187,10 +186,10 @@ class BridgeStats extends SimStats {
                             ++rawCount['Minor TP Slam'];
                         if (boardEval.LTC < 13)
                             ++rawCount['Minor LTC 12'];
-                    if (Math.random() < 0.5 && samples.length < this.sampleSize)
-                        this.pushSample(samples, seat, 4, null);
-                    } else if (Math.random() < 0.2 && samples.length < this.sampleSize)
-                        this.pushSample(samples, seat, 4, null);
+                    if (Math.random() < 0.5)
+                        this.samples.pushSample(this.board, seat, 4, null);
+                    } else if (Math.random() < 0.2)
+                        this.samples.pushSample(this.board, seat, 4, null);
                 };
                 statObj.calcDblBuf = (dblBuf, dblIdx, rawCount) => {
                     dblBuf[dblIdx]['Open'] = rawCount['Open']/rawCount['Dealt'];
@@ -228,17 +227,6 @@ class BridgeStats extends SimStats {
         return ret;
     }
 
-    spreadSample(statObj, samples, seat, bIdx, s, offset) {
-        if (!Object.hasOwn(statObj, 'Counter'))
-            statObj.Counter = Array(statObj.colHdrs.length-2).fill(0);
-        let idx = this.StatsMap[s].Columns.indexOf(bIdx)-offset;
-        let minCount = Math.min(...statObj.Counter);
-        if (minCount == 0)
-            minCount = 1;
-        if (statObj.Counter[idx] <= minCount && samples.length < this.sampleSize)
-            this.pushSample(samples, seat, 4, null);
-        ++statObj.Counter[idx];
-    }
     /*
      * This is the main workhorse for running stats. It runs a loop of
      * dealing random hands and checking if they match the criteria. If they
@@ -251,7 +239,7 @@ class BridgeStats extends SimStats {
     workStats(e, s, statObj, seqIdx=0, show=true) {
         let rawCount = {};
         let dblBuf = [{}, {}]
-        for (const k of statObj.colHdrs) {
+        for (const k of statObj.ColHdrs) {
             rawCount[k] = 0;
             dblBuf[0][k] = 0.0;
             dblBuf[1][k] = 0.0;
@@ -266,13 +254,13 @@ class BridgeStats extends SimStats {
                 tblDiv = document.createElement('div');
             tblDiv.setAttribute('id', 'TblDiv');
             e.appendChild(tblDiv);
-            tblDiv.setAttribute('style', `display: grid; grid-template-columns: repeat(${statObj.colHdrs.length + 1}, auto); gap: 1vw;`);
-            for (const k of statObj.colHdrs)
+            tblDiv.setAttribute('style', `display: grid; grid-template-columns: repeat(${statObj.ColHdrs.length + 1}, auto); gap: 1vw;`);
+            for (const k of statObj.ColHdrs)
                 tblDiv.insertAdjacentHTML('beforeend', `<div class="TblHeader" style="grid-column: ${++i}; grid-row: ${seqIdx + 1};">${k}</div>`);
         }
         var rawElem = [];
         i = 0;
-        for (const k of statObj.colHdrs) {
+        for (const k of statObj.ColHdrs) {
             rawElem.push(document.createElement('div'));
             let e = rawElem[rawElem.length - 1];
             e.setAttribute('class', 'TblCell');
@@ -302,30 +290,26 @@ class BridgeStats extends SimStats {
             while (round-- > 0) {
                 let found = false
                 let seat = 0;
-                let c = 0
                 if (seq !== null) {
                     do {
                         seat = this.findSeqMatch(seq[seqIdx]);
                         found = seat !== null;
                     } while (!found);
-                    rawCount['Dealt'] = this.totalDealt;
                     // Handle bid sequence criteria
-                } else {
+                } else if (pre !== null) {
                     // Keep dealing until we find a hand that matches the criteria.
                     do {
                         this.board.deal();
-                        ++rawCount['Dealt']; // required key
-                        if (pre !== null) {
-                            for (c = 0; c < pre.length && !found; ++c) {
-                                for (seat = 0; seat < 4 && !found; ++seat) {
-                                    found = this.matchCriteria(this.board.seats[seat],
-                                        Object.hasOwn(pre[c], 'Bid') ? pre[c].Bid : null, pre[c]);
-                                }
+                        ++rawCount['Dealt'];
+                        for (seqIdx = 0; seqIdx < pre.length && !found; ++seqIdx) {
+                            for (seat = 0; seat < 4 && !found; ++seat) {
+                                found = this.matchCriteria(this.board.seats[seat],
+                                    Object.hasOwn(pre[seqIdx], 'Bid') ? pre[seqIdx].Bid : null, pre[seqIdx]);
                             }
                         }
                     } while (!found);
                     --seat;
-                    --c
+                    --seqIdx;
                 }
                 // Found a board that passed one of the pre-checks
                 if (Object.hasOwn(rawCount, 'Open'))
@@ -336,24 +320,21 @@ class BridgeStats extends SimStats {
                  * That's the contract between those two.
                  */
                 let boardEval = statObj.evalFunc(seat, seqIdx, this.board);
-                statObj.countFunc(boardEval, rawCount, this.samples, seat);
+                statObj.countFunc(boardEval, rawCount, seat);
+                seqIdx = 0;
             }
             stabilized = statObj.calcDblBuf(dblBuf, dblIdx, rawCount);
             dblIdx = 1 - dblIdx;    // flip
             i = 0;
-            for (const k of statObj.colHdrs)
+            for (const k of statObj.ColHdrs)
                 rawElem[i++].innerHTML = `${rawCount[k]}`;
             // Done.  First stop the interval, then display the results.
             if (stabilized) {
                 clearInterval(sid);
-                if ('displayFunc' in statObj)
-                    statObj.sampleFunc(e, dblBuf);
-                else {
-                    for (i = 1; i < statObj.colHdrs.length; ++i)
-                        tblDiv.insertAdjacentHTML('beforeend', `<div class="TblCell" style="grid-column: ${i+1}; grid-row: ${seqIdx*2+3};">${(100*dblBuf[dblIdx][statObj.colHdrs[i]]).toFixed(2)}%</div>`);
-                    if (show)
-                        this.showSamples(e, this.samples, "Samples of hands that meet the criteria.");
-                }
+                for (i = 1; i < statObj.ColHdrs.length; ++i)
+                    tblDiv.insertAdjacentHTML('beforeend', `<div class="TblCell" style="grid-column: ${i+1}; grid-row: ${seqIdx*2+3};">${(100*dblBuf[dblIdx][statObj.ColHdrs[i]]).toFixed(2)}%</div>`);
+                if (show)
+                    this.samples.showSamples(e, "Samples of hands that meet the criteria.");
             }}, 100);
     }
 

@@ -40,7 +40,20 @@ class SimStats extends BidSystem {
         }
     }
 
-    pushSample(samples, seat, handChoice, annotation) {
+
+}
+
+/* Managing and displaying sample hands.  */
+class Samples {
+    constructor(n = 16) {
+        this.sampleSize = n;
+        this.samples = [];
+    }
+
+    pushSample(board, seat, handChoice, annotation) {
+        if (this.samples.length >= this.sampleSize)
+            return this.samples.length;
+
         let sObj = {'Hands': [], 'Annotation': annotation};
         let inc = 1;
         if (handChoice == 2) 
@@ -48,17 +61,45 @@ class SimStats extends BidSystem {
         else if (handChoice == 0)
             inc = 4;
         for (let i = 0; i < 4; i +=inc) {
-            let sIdx = this.roundSeat(seat+i);
-            sObj.Hands.push(JSON.parse(JSON.stringify(this.board.seats[sIdx].hand)));
+            let sIdx = (seat+i) % 4;
+            sObj.Hands.push(JSON.parse(JSON.stringify(board.seats[sIdx].hand)));
         }
-        samples.push(sObj);
-        return samples.length;
+        this.samples.push(sObj);
+        return this.samples.length;
+    }
+
+    /*
+     * Create a counter array if necessary under the assumed handler object.
+     * Spread the samples evenly across the counter array.
+     * Some counters could be zero.  OK.
+     * 
+     * "statObj" - the assumed handler object.
+     */
+    spreadSamples(statObj, map, board, seat, bIdx, s, offset) {
+         if (this.samples.length >= this.sampleSize)
+                return;
+
+         if (!Object.hasOwn(statObj, 'Counter')) {
+            if (!Object.hasOwn(statObj, 'ColHdrs'))
+                return
+            statObj.Counter = Array(statObj.ColHdrs.length-2).fill(0);
+        }
+
+        let idx = map.Columns.indexOf(bIdx)-offset;
+        ++statObj.Counter[idx];
+
+        let minCount = Math.min(...statObj.Counter);
+        if (minCount == 0)
+            minCount = 1;
+        if (statObj.Counter[idx] <= minCount)
+            this.pushSample(board, seat, 4, null);
+        // Otherwise, not recording the sample.
     }
 
     // Display the samples
     // Samples all assumes the 1st seat to open, 3rd being its partner.
-    showSamples(e, samples, description, seq=null) {
-        if (samples.length == 0)
+    showSamples(e, description, seq=null) {
+        if (this.samples.length == 0)
             return;
 
         // First display on the screen.
@@ -72,11 +113,11 @@ class SimStats extends BidSystem {
             sampleDiv.setAttribute('id', 'SamplesContents');
             e.appendChild(sampleDiv);
         }
-        if (samples[0].Annotation != null)
+        if (this.samples[0].Annotation != null)
             sampleDiv.setAttribute('style', `display: grid; grid-template-columns: 2vw 6vw repeat(4, 15vw); gap: 1vw;`);
         else
             sampleDiv.setAttribute('style', `display: grid; grid-template-columns: 2vw repeat(4, 15vw); gap: 1vw;`);
-        for (const s of samples) {
+        for (const s of this.samples) {
             // Show only North and South
             sampleDiv.insertAdjacentHTML('beforeend', `<div class="Counter" style="grid-column: 1; grid-row: ${row};">${bIdx++}.</div>`);
             let sNext = [0];
@@ -94,8 +135,33 @@ class SimStats extends BidSystem {
             }
             ++row;
         }
-        this.showBBOLin(e, samples);
+        this.showBBOLin(e);
     }
+
+    showOneSample(e, idx) {
+        let sampleDiv = document.getElementById('SamplesContents');
+        if (this.samples[0].Annotation != null)
+            sampleDiv.setAttribute('style', `display: grid; grid-template-columns: 2vw 10vw repeat(4, 15vw); gap: 1vw;`);
+        else
+            sampleDiv.setAttribute('style', `display: grid; grid-template-columns: 2vw repeat(4, 15vw); gap: 1vw;`);
+        sampleDiv.insertAdjacentHTML('beforeend', `<div class="Counter" style="grid-column: 1; grid-row: ${idx};">${idx}.</div>`);
+        let s = this.samples[idx-1];
+        let sNext = [0];
+        if (s.Hands.length > 2) 
+            sNext.push(2);
+        else if (s.Hands.length > 1) 
+            sNext.push(1);
+        let colIdx = 2;
+        if (s.Annotation != null)
+            sampleDiv.insertAdjacentHTML('beforeend', `<div class="Annotation" style="grid-column: ${colIdx++}; grid-row: ${idx};">${s.Annotation}&nbsp;?</div>`);
+        for (const sIdx of sNext) {
+            let hObj = new Hand(s.Hands[sIdx]);
+            let hStr = hObj.toString();
+            sampleDiv.insertAdjacentHTML('beforeend', `<div class="Hand" style="grid-column: ${colIdx++}; grid-row: ${idx};">${hStr}</div>`);
+        }
+    }
+
+
 
     /*
      * LIN output.
@@ -106,8 +172,8 @@ class SimStats extends BidSystem {
      * Lastly, ends with "sv|<vul>|ah||rh|<description>|pg||".  Vul is o, n, e, b.
      * "qx|o<n>" must be consecutive.  "Dealer" must be sequential relative to the "o" number.
      */
-    showBBOLin(e, samples) {
-        if (samples.length < 0 || samples[0].Hands.length < 4)
+    showBBOLin(e) {
+        if (this.samples.length < 0 || this.samples[0].Hands.length < 4)
             return;
 
         let linDiv = document.createElement('div');
@@ -119,7 +185,7 @@ class SimStats extends BidSystem {
         bboDiv.setAttribute('class', 'BBOLin')
         bboDiv.setAttribute('id', 'BBOLin')
         linDiv.appendChild(bboDiv);
-        for (const s of samples) {
+        for (const s of this.samples) {
             let bbo = `qx|o${bIdx+1}|pn|S,W,N,E|st||md|${(bIdx+2)%4+1}`;
             let hString = '';
             // N or S are always the 1st or 2nd seat.
@@ -140,29 +206,6 @@ class SimStats extends BidSystem {
             bbo += `|rh||ah|Board ${bIdx+1}|sv|${v}|pg||` // the ending
             bboDiv.insertAdjacentHTML('beforeend', `${bbo}<br>`);
             ++bIdx;
-        }
-    }
-
-    showOneSample(e, samples, idx) {
-        let sampleDiv = document.getElementById('SamplesContents');
-        if (samples[0].Annotation != null)
-            sampleDiv.setAttribute('style', `display: grid; grid-template-columns: 2vw 10vw repeat(4, 15vw); gap: 1vw;`);
-        else
-            sampleDiv.setAttribute('style', `display: grid; grid-template-columns: 2vw repeat(4, 15vw); gap: 1vw;`);
-        sampleDiv.insertAdjacentHTML('beforeend', `<div class="Counter" style="grid-column: 1; grid-row: ${idx};">${idx}.</div>`);
-        let s = samples[idx-1];
-        let sNext = [0];
-        if (s.Hands.length > 2) 
-            sNext.push(2);
-        else if (s.Hands.length > 1) 
-            sNext.push(1);
-        let colIdx = 2;
-        if (s.Annotation != null)
-            sampleDiv.insertAdjacentHTML('beforeend', `<div class="Annotation" style="grid-column: ${colIdx++}; grid-row: ${idx};">${s.Annotation}&nbsp;?</div>`);
-        for (const sIdx of sNext) {
-            let hObj = new Hand(s.Hands[sIdx]);
-            let hStr = hObj.toString();
-            sampleDiv.insertAdjacentHTML('beforeend', `<div class="Hand" style="grid-column: ${colIdx++}; grid-row: ${idx};">${hStr}</div>`);
         }
     }
 }
